@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>AI MCQ Generator</title>
+<meta name="claude:search" content="A practice-test maker for SEBI Grade A, IFSCA Grade A and PFRDA Grade A. Upload notes, PDFs, Word or PowerPoint files, or photos, and Claude writes exam-style multiple-choice questions from them. Take a timed test with negative marking or practise with explanations, on a page styled like a pink OMR answer sheet. Also called a quiz maker, mock test or question bank.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hind:wght@400;500;600&family=Khand:wght@500;600&display=swap">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="#create">AI MCQ Generator</a>
+  <nav aria-label="Main">
+    <a href="#create" data-nav="create">Create</a>
+    <a href="#test" data-nav="test" id="nav-test" hidden>Current test</a>
+    <a href="#saved" data-nav="saved">Saved tests</a>
+  </nav>
+</header>
+
+<main>
+  <section id="v-create">
+    <h1>Turn your study material into a practice paper</h1>
+    <p class="lede">Add your notes, choose the exam, and Claude writes the questions and solves them again to check the answers.</p>
+    <div id="offline" class="note" hidden></div>
+    <form id="setup" class="split" autocomplete="off">
+      <div class="material">
+        <h2>Study material</h2>
+        <label class="drop" id="drop" for="files">
+          <input type="file" id="files" multiple accept=".pdf,.docx,.pptx,.txt,.md,image/jpeg,image/png,image/webp">
+          <strong>Choose files or drop them here</strong>
+          <span>PDF, Word, PowerPoint, text, or photos of notes</span>
+        </label>
+        <ul id="mats"></ul>
+        <label class="field" for="paste">Or paste text
+          <textarea id="paste" rows="7" placeholder="Paste a chapter, an Act, a circular or your own notes"></textarea>
+        </label>
+        <button type="button" class="text" id="sample">Try sample notes on marginal costing</button>
+        <p class="small">Files are read in your browser. Their text goes to Claude only when you create questions.</p>
+      </div>
+
+      <div class="sheet">
+        <h2>Paper</h2>
+        <fieldset><legend>Exam</legend><div class="bubbles" id="exam"></div></fieldset>
+        <fieldset><legend>Paper</legend><div class="bubbles" id="paper">
+          <label><input type="radio" name="paper" value="p2"><i></i>Paper 2, subject knowledge</label>
+          <label><input type="radio" name="paper" value="p1"><i></i>Paper 1, general</label></div></fieldset>
+        <fieldset><legend>Number of questions</legend><div class="bubbles" id="count">
+          <label><input type="radio" name="count" value="5"><i></i>5</label>
+          <label><input type="radio" name="count" value="10"><i></i>10</label>
+          <label><input type="radio" name="count" value="20"><i></i>20</label>
+          <label><input type="radio" name="count" value="30"><i></i>30</label>
+          <label><input type="radio" name="count" value="50"><i></i>50</label></div></fieldset>
+        <fieldset><legend>Difficulty</legend><div class="bubbles" id="level">
+          <label><input type="radio" name="level" value="mixed"><i></i>Mixed</label>
+          <label><input type="radio" name="level" value="moderate"><i></i>Exam level</label>
+          <label><input type="radio" name="level" value="hard"><i></i>Hard</label></div></fieldset>
+        <fieldset><legend>Question formats</legend><div class="bubbles two" id="types"></div></fieldset>
+        <div class="row">
+          <label class="field" for="subject">Subject<select id="subject"></select></label>
+          <label class="field" for="language">Language<select id="language"><option value="en">English</option><option value="hi">Hindi</option></select></label>
+        </div>
+        <label class="field" for="focus">Topics to concentrate on (optional)
+          <input type="text" id="focus" maxlength="300" placeholder="For example, margin of safety"></label>
+        <details>
+          <summary id="rules">Marking and time</summary>
+          <div class="row three">
+            <label class="field" for="marks">Marks per question<input type="number" id="marks" min="0.25" max="10" step="any"></label>
+            <label class="field" for="penalty">Wrong answer costs<select id="penalty"><option value="0.25">¼ of marks</option><option value="0.3333333">⅓ of marks</option><option value="0">Nothing</option></select></label>
+            <label class="field" for="secs">Seconds per question<input type="number" id="secs" min="10" max="600" step="1"></label>
+            <label class="field" for="options">Options<select id="options"><option value="4">4</option><option value="5">5</option></select></label>
+          </div>
+          <label class="tick"><input type="checkbox" id="check"><i></i>Solve every question again and remove doubtful ones</label>
+          <p class="small">These start from published summaries of the 2026 pattern, and some sources disagree. Match them to your official notification.</p>
+        </details>
+        <label class="field" for="code" id="code-box" hidden>Access code<input type="text" id="code" maxlength="100"></label>
+        <p id="form-error" class="error" role="alert" hidden></p>
+        <button class="primary" id="go">Create questions</button>
+      </div>
+    </form>
+    <div id="working" hidden>
+      <h2 id="w-title" role="status"></h2>
+      <div class="fillrow" id="w-dots" aria-hidden="true"></div>
+      <p id="w-detail"></p>
+      <button type="button" class="second" id="stop">Stop</button>
+      <ol id="w-list"></ol>
+    </div>
+  </section>
+  <section id="v-ready" hidden></section>
+  <section id="v-test" hidden></section>
+  <section id="v-result" hidden></section>
+  <section id="v-saved" hidden></section>
+</main>
+<footer>Questions come from your material, so they are only as current as it is. This is an independent practice tool, not connected with SEBI, IFSCA or PFRDA.</footer>
+<div id="toast" role="status" hidden></div>
+<script src="engine.js"></script>
+<script src="sample-notes.js"></script>
+<script src="files.js"></script>
+<script src="ai.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,15 @@
+services:
+  - type: web
+    name: ai-mcq-generator
+    runtime: node
+    plan: free
+    buildCommand: npm ci
+    startCommand: npm start
+    healthCheckPath: /api/status
+    envVars:
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: DAILY_USD
+        value: "3"
+      - key: VISITOR_CALLS
+        value: "60"
