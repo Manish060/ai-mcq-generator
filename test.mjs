@@ -21,6 +21,13 @@ assert.equal(E.clean({ ...raw, answer: 'E' }, opt), null);
 assert.equal(E.clean({ ...raw, answer: '' }, opt), null);
 assert.equal(E.clean({ ...raw, options: ['w', 'w', 'y', 'z'] }, opt), null);
 assert.equal(E.clean({ ...raw, type: 'assertion', lines: ['one'] }, opt), null);
+// The answer can be a letter or an option's full text, and a sentence is never mistaken for a letter
+{
+  const o = ['By contribution per unit of the limiting factor', 'By P/V ratio', 'A is true, but R is false', 'Cost'], a = (answer) => E.clean({ ...raw, options: o, answer }, opt)?.a;
+  assert.equal(a('By contribution per unit of the limiting factor'), 0); assert.equal(a('A is true, but R is false.'), 2); assert.equal(a('cost'), 3);
+  for (const x of ['B', '(B)', 'b)', 'Option B', 'B. By P/V ratio']) assert.equal(a(x), 1, x);
+  for (const x of ['By something else', 'Both', 'B. Cost', 'E', '']) assert.equal(a(x), undefined, x);
+}
 // Shuffling keeps the right answer right
 for (let i = 0; i < 50; i++) { const q = E.shuffle(E.clean(raw, opt)); assert.equal(q.options[q.a], 'y'); }
 // Answer check drops disagreements, "X" and missing verdicts
@@ -33,6 +40,7 @@ for (let i = 0; i < 50; i++) { const q = E.shuffle(E.clean(raw, opt)); assert.eq
   const m = [mat(['Fixed cost is\nwritten off in full, against', 'contribution of the period. Other text.'])];
   assert.deepEqual(E.locate('fixed cost is written off in full', m), { name: 'n', page: 1 });
   assert.equal(E.locate('written off in full against contribution of the period', m).page, 1);
+  assert.equal(E.locate('Other text ... written off in full against contribution', m).page, 1);
   assert.equal(E.locate('this sentence is not in the notes at all', m), null);
 }
 // Planning covers the whole material and the exact count

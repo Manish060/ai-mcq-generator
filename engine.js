@@ -108,6 +108,7 @@ Output
 Write one JSON object per line and nothing else: no array, no code fence, no commentary. Keys in this order:
 {"type":"${types[0]}","subject":"...","topic":"2 to 5 words","difficulty":"easy|moderate|hard","passage":"","stem":"...","lines":[],"ask":"","options":["..."],"why":"...","trap":"...","answer":"A","quote":"..."}
 - "passage" is only for "case"; "lines" only for "statements", "assertion" and "match". "ask" is only for "statements". Otherwise leave them empty.
+- "answer": only the letter of the right option, A to ${L[options - 1]}, by its position in "options".
 - "why": 1 to 3 sentences showing why the answer is right, with the working for a calculation. Refer to options by their content, never by letter, because the order may change.
 - "trap": one sentence on the most tempting wrong option and the confusion behind it.
 - "quote": 8 to 30 consecutive words copied exactly from the material that support the answer, in the material's own language.
@@ -158,7 +159,8 @@ ${text}
 
   // Find the quoted words in the material. Returns where they are, or null.
   function locate(quote, mats) {
-    const want = norm(quote || '');
+    // If words were left out with dots, look for the longest unbroken part
+    const want = String(quote || '').split(/\.{3}|…/).map(norm).sort((a, b) => b.length - a.length)[0];
     if (want.length < 20) return null;
     for (const m of mats) {
       const ps = m.pages.filter((p) => p.n >= m.from && p.n <= m.to);
@@ -174,6 +176,16 @@ ${text}
 
   const str = (v) => (typeof v === 'string' || typeof v === 'number' ? String(v).trim() : '');
 
+  // The answer may come as a letter or as the full text of an option. Anything unclear is -1.
+  function answerIndex(answer, options) {
+    const a = str(answer), same = options.findIndex((o) => norm(o) === norm(a) && o.trim() !== '');
+    if (same >= 0) return same;
+    const m = a.match(/^(?:option\s+)?\(?([A-E])(?:\)?$|[).:]\s*(.*)$)/i);
+    if (!m) return -1;
+    const i = L.indexOf(m[1].toUpperCase());
+    return i < options.length && (!m[2] || norm(m[2]) === norm(options[i])) ? i : -1;
+  }
+
   // Accept a question only if it is complete and usable.
   function clean(r, { options, types, subjects }) {
     const q = {
@@ -182,10 +194,10 @@ ${text}
       options: Array.isArray(r.options) ? r.options.map((o) => str(o).replace(/^\(?[A-E][).]\s+/, '')) : [],
       why: str(r.why), trap: str(r.trap), quote: str(r.quote),
     };
-    q.a = L.indexOf(str(r.answer).charAt(0).toUpperCase());
+    q.a = answerIndex(r.answer, q.options);
     if (!types.includes(q.type) || !q.stem || !q.why) return null;
     if (q.options.length !== options || q.options.some((o) => !o) || new Set(q.options.map((o) => o.toLowerCase())).size !== options) return null;
-    if (!str(r.answer) || q.a < 0 || q.a >= options) return null;
+    if (q.a < 0) return null;
     if (q.type === 'assertion' ? q.lines.length !== 2 : (q.type === 'statements' || q.type === 'match') && q.lines.length < 2) return null;
     if (q.type === 'case' && !q.passage) return null;
     if (!subjects.includes(q.subject)) q.subject = 'Other';
@@ -204,8 +216,8 @@ ${text}
 
   // Keep questions where the independent solver reached the same answer.
   function agree(qs, verdict) {
-    const by = new Map((Array.isArray(verdict) ? verdict : []).map((v) => [Number(v?.n), str(v?.answer).charAt(0).toUpperCase()]));
-    return qs.filter((q, i) => by.get(i + 1) === L[q.a]);
+    const by = new Map((Array.isArray(verdict) ? verdict : []).map((v) => [Number(v?.n), v?.answer]));
+    return qs.filter((q, i) => by.has(i + 1) && answerIndex(by.get(i + 1), q.options) === q.a);
   }
 
   function score(qs, ans, { marks, penalty }) {

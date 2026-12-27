@@ -24,7 +24,7 @@ const MAX_RUNNING = 6;
 const PRICE = /haiku/.test(MODEL) ? [0.5, 2.5] : /sonnet/.test(MODEL) ? [3, 15] : /fable|mythos/.test(MODEL) ? [10, 50] : [5, 25];
 
 const client = !FREE && (env.ANTHROPIC_API_KEY || env.ANTHROPIC_AUTH_TOKEN) ? new Anthropic({ maxRetries: 2 }) : null;
-const gemini = FREE ? makeGemini({ key: tidyKey(env.GEMINI_API_KEY), models: env.GEMINI_MODELS, base: env.GEMINI_BASE_URL, firstWait: Number(env.GEMINI_WAIT_MS) || undefined }) : null;
+const gemini = FREE ? makeGemini({ key: tidyKey(env.GEMINI_API_KEY), models: env.GEMINI_MODELS, base: env.GEMINI_BASE_URL, firstWait: Number(env.GEMINI_WAIT_MS) || undefined, headStart: Number(env.GEMINI_HEAD_START_MS) || undefined }) : null;
 const hasKey = !!(client || gemini);
 
 // ---------- Limits. Kept in memory, so a restart clears them: also set a monthly limit in the Claude Console. ----------

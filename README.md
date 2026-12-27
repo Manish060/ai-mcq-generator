@@ -15,7 +15,7 @@ Practice papers for SEBI, IFSCA and PFRDA Grade A, written by AI from uploaded s
 
 ## Limits
 
-- Google's free limits are shared by everyone using the site. When one free model runs out, the server tries the next one in `GEMINI_MODELS`. Your current limits are at https://aistudio.google.com/rate-limit.
+- Google's free limits are shared by everyone using the site. They were about 20 requests a day for each bigger model and 500 for each lite one in December 2026. When a model is slow or used up, the server moves to the next one in `GEMINI_MODELS`. Your current limits are at https://aistudio.google.com/rate-limit.
 - Google may use text sent to its free service to improve its products. The page tells visitors this.
 - `VISITOR_CALLS`: AI requests per visitor per day, default 24. Ten questions take 2 or 3.
 - `ACCESS_CODE`: if set, only people with the code can create questions.
