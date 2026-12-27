@@ -24,7 +24,7 @@ const MAX_RUNNING = 6;
 const PRICE = /haiku/.test(MODEL) ? [0.5, 2.5] : /sonnet/.test(MODEL) ? [3, 15] : /fable|mythos/.test(MODEL) ? [10, 50] : [5, 25];
 
 const client = !FREE && (env.ANTHROPIC_API_KEY || env.ANTHROPIC_AUTH_TOKEN) ? new Anthropic({ maxRetries: 2 }) : null;
-const gemini = FREE ? makeGemini({ key: tidyKey(env.GEMINI_API_KEY), models: env.GEMINI_MODELS, base: env.GEMINI_BASE_URL }) : null;
+const gemini = FREE ? makeGemini({ key: tidyKey(env.GEMINI_API_KEY), models: env.GEMINI_MODELS, base: env.GEMINI_BASE_URL, firstWait: Number(env.GEMINI_WAIT_MS) || undefined }) : null;
 const hasKey = !!(client || gemini);
 
 // ---------- Limits. Kept in memory, so a restart clears them: also set a monthly limit in the Claude Console. ----------
@@ -121,14 +121,14 @@ async function ask(req, res) {
     if (running >= MAX_RUNNING) throw new Stop('rate_limited', 429);
     held = 1; running++; visitors.set(who, (visitors.get(who) || 0) + 1);
 
-    const content = prompt(await body(req));
+    const b = await body(req), content = prompt(b);
     res.writeHead(200, { 'content-type': 'application/x-ndjson; charset=utf-8', 'cache-control': 'no-store', 'x-accel-buffering': 'no' });
     sent = true;
     const line = (o) => { if (!res.writableEnded && !res.destroyed) res.write(JSON.stringify(o) + '\n'); };
     line({ ping: 1 });
     const beat = setInterval(() => line({ ping: 1 }), 10_000), ctl = new AbortController();
     res.on('close', () => { if (!res.writableEnded) ctl.abort(); });
-    try { await (gemini ? gemini.ask(content, line, ctl.signal) : askClaude(content, line, ctl.signal)); }
+    try { await (gemini ? gemini.ask(content, line, ctl.signal, b.kind === 'check' ? 'MEDIUM' : 'LOW') : askClaude(content, line, ctl.signal)); }
     finally { clearInterval(beat); }
     res.end();
   } catch (e) {

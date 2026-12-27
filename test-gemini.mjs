@@ -13,6 +13,7 @@ const api = http.createServer(async (q, r) => {
   const p = plan[model] || 'ok', bad = (s, o) => r.writeHead(s, { 'content-type': 'application/json' }).end(JSON.stringify({ error: o }));
   if (p === 'day') return bad(429, { status: 'RESOURCE_EXHAUSTED', details: [{ violations: [{ quotaId: 'GenerateRequestsPerDayPerProjectPerModel-FreeTier' }] }] });
   if (p === 'minute') return bad(429, { status: 'RESOURCE_EXHAUSTED', details: [{ retryDelay: '1s' }] });
+  if (p === 'busy') return bad(503, { status: 'UNAVAILABLE' }); if (p === 'hang') return;
   if (p === 'gone') return bad(404, {}); if (p === 'key') return bad(400, { message: 'API key not valid.' });
   r.writeHead(200, { 'content-type': 'text/event-stream' });
   const ev = (o) => r.write(`data: ${JSON.stringify(o)}\r\n\r\n`);
@@ -21,9 +22,10 @@ const api = http.createServer(async (q, r) => {
   r.end();
 }).listen(0);
 await new Promise((r) => setTimeout(r, 50));
-const p = spawn('node', ['server.mjs'], { cwd: import.meta.dirname, stdio: ['ignore', 'pipe', 'ignore'], env: { PATH: process.env.PATH, PORT: 4711, GEMINI_API_KEY: 'g-key', GEMINI_MODELS: 'a,b,c', GEMINI_BASE_URL: `http://127.0.0.1:${api.address().port}` } });
+const start = () => spawn('node', ['server.mjs'], { cwd: import.meta.dirname, stdio: ['ignore', 'pipe', 'ignore'], env: { PATH: process.env.PATH, PORT: 4711, GEMINI_API_KEY: 'g-key', GEMINI_MODELS: 'a,b,c', GEMINI_WAIT_MS: 400, GEMINI_BASE_URL: `http://127.0.0.1:${api.address().port}` } });
+let p = start(); const up = () => new Promise((ok) => p.stdout.once('data', ok));
 try {
-  await new Promise((ok) => p.stdout.once('data', ok));
+  await up();
   const cfg = { exam: 'sebi', paper: 'p2', count: 5, types: ['concept'], level: 'mixed', language: 'en', options: 4, subject: '', focus: '', avoid: [], text: 'notes' };
   const post = async (b = { kind: 'write', cfg }) => { const l = (await (await fetch('http://127.0.0.1:4711/api/ask', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b) })).text()).trim().split('\n').map(JSON.parse); return { text: l.map((x) => x.t || '').join(''), end: l.at(-1) }; };
   const used = () => calls.splice(0).map((c) => c.model).join('');
@@ -31,6 +33,10 @@ try {
   await post({ kind: 'read', images: ['aGk='] }); assert.equal(calls[0].body.contents[0].parts[0].inlineData.mimeType, 'image/jpeg'); used();
   plan = { a: 'block' }; assert.equal((await post()).end.error, 'refused'); used();
   plan = { a: 'key' }; assert.equal((await post()).end.error, 'not_set_up'); used();
+  // Overloaded and hanging models are skipped, then rested
+  plan = { a: 'hang', b: 'busy' }; let t = Date.now(); assert.equal((await post()).text, '₹ok'); assert.ok(Date.now() - t < 1500); assert.equal(used(), 'abc');
+  await post(); assert.equal(used(), 'c');
+  assert.equal((await post()).end.done, 1); used(); p.kill(); await new Promise((s) => setTimeout(s, 200)); p = start(); await up();
   plan = { a: 'day', b: 'gone' }; assert.equal((await post()).text, '₹ok'); assert.equal(used(), 'abc');
   await post(); assert.equal(used(), 'c'); // used-up models are not asked again
   plan = { c: 'minute' }; assert.equal((await post()).end.error, 'rate_limited'); used();
