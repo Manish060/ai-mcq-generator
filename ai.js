@@ -1,4 +1,4 @@
-// How the page reaches Claude: through this site's own server, or, when the page
+// How the page reaches the AI: through this site's own server, or, when the page
 // is opened as a Claude artifact, through the visitor's Claude account.
 const AI = (() => {
   const code = { get: () => { try { return localStorage.getItem('mcq-code') || ''; } catch { return ''; } }, set: (v) => { try { localStorage.setItem('mcq-code', v); } catch { /* asked again next time */ } } };
@@ -36,7 +36,7 @@ const AI = (() => {
   async function connect() {
     const s = await fetch('/api/status').then((r) => (r.ok ? r.json() : null)).catch(() => null);
     if (s?.app === 'mcq') return !s.ready ? null : {
-      needsCode: s.code, code, maxImages: 4,
+      needsCode: s.code, free: s.free, code, maxImages: 4,
       write: (cfg, o) => call({ kind: 'write', cfg }, o),
       check: async (qs, text, o) => parse((await call({ kind: 'check', qs, text }, o)).text),
       read: async (images) => call({ kind: 'read', images: await Promise.all(images.map(jpeg)) }),

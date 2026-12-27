@@ -1,18 +1,21 @@
-// Serves the page and asks Claude on the visitor's behalf, using the owner's API key.
+// Serves the page and asks the AI on the visitor's behalf, using the owner's key.
+// With GEMINI_API_KEY it uses Google's free models. With ANTHROPIC_API_KEY it uses Claude, which is paid.
 // The browser sends settings and study text, never a finished prompt, so this
-// address cannot be used as a free general-purpose Claude.
+// address cannot be used as a free general-purpose chatbot.
 import http from 'node:http';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import Anthropic from '@anthropic-ai/sdk';
+import { makeGemini } from './gemini.mjs';
 const Engine = createRequire(import.meta.url)('./engine.js');
 
 const env = process.env;
 const setting = (name, d) => { const n = Number(env[name] || d); if (!(n > 0)) throw new Error(`${name} must be a number above 0`); return n; };
 const PORT = setting('PORT', 3000);
-const DAILY_USD = setting('DAILY_USD', 3);              // stop for the day once this much is spent
-const VISITOR_CALLS = setting('VISITOR_CALLS', 60);     // calls to Claude per visitor per day; 10 questions take 2 or 3
+const DAILY_USD = setting('DAILY_USD', 3);              // Claude only: stop for the day once this much is spent
+const FREE = !!env.GEMINI_API_KEY;
+const VISITOR_CALLS = setting('VISITOR_CALLS', FREE ? 24 : 60); // AI requests per visitor per day; 10 questions take 2 or 3
 const MODEL = env.MODEL || 'claude-opus-5-6';
 const CODE = env.ACCESS_CODE || '';                     // optional: only people with this code can create questions
 const HOLD = 0.4;                                       // set aside per call until its real cost is known
@@ -20,8 +23,9 @@ const MAX_RUNNING = 6;
 // US dollars per million tokens: input, output. Rounded up, so the limit errs on the safe side
 const PRICE = /haiku/.test(MODEL) ? [0.5, 2.5] : /sonnet/.test(MODEL) ? [3, 15] : /fable|mythos/.test(MODEL) ? [10, 50] : [5, 25];
 
-const hasKey = !!(env.ANTHROPIC_API_KEY || env.ANTHROPIC_AUTH_TOKEN);
-const client = hasKey ? new Anthropic({ maxRetries: 2 }) : null;
+const client = !FREE && (env.ANTHROPIC_API_KEY || env.ANTHROPIC_AUTH_TOKEN) ? new Anthropic({ maxRetries: 2 }) : null;
+const gemini = FREE ? makeGemini({ key: env.GEMINI_API_KEY.trim(), models: env.GEMINI_MODELS, base: env.GEMINI_BASE_URL }) : null;
+const hasKey = !!(client || gemini);
 
 // ---------- Limits. Kept in memory, so a restart clears them: also set a monthly limit in the Claude Console. ----------
 let day = '', spent = 0, running = 0, visitors = new Map();
@@ -76,17 +80,36 @@ async function body(req) {
 }
 
 const reason = (e) => {
-  if (e instanceof Stop) return e.code;
+  if (e instanceof Stop || e?.name === 'GeminiError') return e.code;
   if (e instanceof Anthropic.AuthenticationError || e instanceof Anthropic.PermissionDeniedError) return 'not_set_up';
   if (e instanceof Anthropic.RateLimitError) return 'rate_limited';
   return 'upstream_error';
 };
 
+async function askClaude(content, line, signal) {
+  const stream = client.beta.messages.stream({
+    model: MODEL, max_tokens: 32000, output_config: { effort: 'medium' },
+    // If a safety filter wrongly stops a request, the API retries it on another model.
+    ...(/haiku/.test(MODEL) ? {} : { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' }),
+    messages: [{ role: 'user', content }],
+  }, { signal });
+  stream.on('text', (t) => line({ t }));
+  let cost = HOLD; // a cancelled call still costs something, so count the held amount
+  try {
+    const m = await stream.finalMessage(), u = m.usage;
+    cost = ((u.input_tokens + (u.cache_creation_input_tokens || 0) + (u.cache_read_input_tokens || 0)) * PRICE[0] + u.output_tokens * PRICE[1]) / 1e6;
+    line(m.stop_reason === 'refusal' ? { error: 'refused' } : { done: 1, truncated: m.stop_reason === 'max_tokens' });
+  } catch (e) {
+    if (e instanceof Anthropic.APIError && e.status >= 400) cost = 0; // turned away before any work was done
+    throw e;
+  } finally { spent += cost; }
+}
+
 // The answer goes back as one JSON object per line: {t} new text, {ping} still working, then {done} or {error}.
 async function ask(req, res) {
   let sent = false, held = 0;
   try {
-    if (!client) throw new Stop('not_set_up', 503);
+    if (!hasKey) throw new Stop('not_set_up', 503);
     if (!/^application\/json/.test(req.headers['content-type'] || '')) throw new Stop('invalid_request', 415);
     const who = visitor(req); today();
     if (!codeOk(req)) {
@@ -94,38 +117,23 @@ async function ask(req, res) {
       throw new Stop(n > 20 ? 'rate_limited' : 'bad_code', 403);
     }
     if ((visitors.get(who) || 0) >= VISITOR_CALLS) throw new Stop('visitor_limit', 429);
-    if (spent + (running + 1) * HOLD > DAILY_USD) throw new Stop(running ? 'rate_limited' : 'day_limit', 429);
+    if (client && spent + (running + 1) * HOLD > DAILY_USD) throw new Stop(running ? 'rate_limited' : 'day_limit', 429);
     if (running >= MAX_RUNNING) throw new Stop('rate_limited', 429);
     held = 1; running++; visitors.set(who, (visitors.get(who) || 0) + 1);
 
     const content = prompt(await body(req));
-    const stream = client.beta.messages.stream({
-      model: MODEL, max_tokens: 32000, output_config: { effort: 'medium' },
-      // If a safety filter wrongly stops a request, the API retries it on another model.
-      ...(/haiku/.test(MODEL) ? {} : { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' }),
-      messages: [{ role: 'user', content }],
-    });
     res.writeHead(200, { 'content-type': 'application/x-ndjson; charset=utf-8', 'cache-control': 'no-store', 'x-accel-buffering': 'no' });
     sent = true;
     const line = (o) => { if (!res.writableEnded && !res.destroyed) res.write(JSON.stringify(o) + '\n'); };
     line({ ping: 1 });
-    const beat = setInterval(() => line({ ping: 1 }), 10_000);
-    let cost = HOLD; // a cancelled call still costs something, so count the held amount
-    res.on('close', () => { if (!res.writableEnded) stream.abort(); });
-    stream.on('text', (t) => line({ t }));
-    try {
-      const m = await stream.finalMessage(), u = m.usage;
-      cost = ((u.input_tokens + (u.cache_creation_input_tokens || 0) + (u.cache_read_input_tokens || 0)) * PRICE[0] + u.output_tokens * PRICE[1]) / 1e6;
-      if (m.stop_reason === 'refusal') line({ error: 'refused' });
-      else line({ done: 1, truncated: m.stop_reason === 'max_tokens' });
-    } catch (e) {
-      if (e instanceof Anthropic.APIError && e.status >= 400) cost = 0; // turned away before any work was done
-      throw e;
-    } finally { clearInterval(beat); spent += cost; }
+    const beat = setInterval(() => line({ ping: 1 }), 10_000), ctl = new AbortController();
+    res.on('close', () => { if (!res.writableEnded) ctl.abort(); });
+    try { await (gemini ? gemini.ask(content, line, ctl.signal) : askClaude(content, line, ctl.signal)); }
+    finally { clearInterval(beat); }
     res.end();
   } catch (e) {
     const error = reason(e);
-    if (!(e instanceof Stop) && !(e instanceof Anthropic.APIUserAbortError)) console.error(new Date().toISOString(), error, e?.status ?? '', e?.message ?? e);
+    if (!(e instanceof Stop) && !(e instanceof Anthropic.APIUserAbortError) && e?.name !== 'AbortError') console.error(new Date().toISOString(), error, e?.status ?? '', e?.message ?? e);
     if (sent) res.end(JSON.stringify({ error }) + '\n');
     else res.writeHead(e.status >= 400 && e instanceof Stop ? e.status : 502, { 'content-type': 'application/json' }).end(JSON.stringify({ error }));
   } finally { if (held) running--; }
@@ -142,12 +150,12 @@ http.createServer((req, res) => {
   for (const [k, v] of Object.entries(HEAD)) res.setHeader(k, v);
   const path = req.url.split('?')[0];
   if (path === '/api/ask' && req.method === 'POST') return ask(req, res);
-  if (path === '/api/status') return res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify({ app: 'mcq', ready: hasKey, code: !!CODE }));
+  if (path === '/api/status') return res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify({ app: 'mcq', ready: hasKey, code: !!CODE, free: FREE }));
   const f = Object.hasOwn(FILES, path) && FILES[path];
   if (!f || !['GET', 'HEAD'].includes(req.method)) return res.writeHead(404).end('Not found');
   res.writeHead(200, { 'content-type': `${MIME[f.split('.').pop()]}; charset=utf-8`, 'cache-control': 'no-cache' });
   res.end(req.method === 'HEAD' ? undefined : fs.readFileSync(new URL(f, import.meta.url)));
 }).listen(PORT, () => {
   console.log(`AI MCQ Generator is running at http://localhost:${PORT}`);
-  console.log(hasKey ? `Model ${MODEL}, up to $${DAILY_USD} a day${CODE ? ', access code on' : ''}` : 'No API key yet. Add ANTHROPIC_API_KEY to the .env file and start again.');
+  console.log(!hasKey ? 'No API key yet. Add GEMINI_API_KEY to the .env file and start again.' : `${gemini ? `Gemini, free models: ${gemini.models.join(', ')}` : `Claude, ${MODEL}, up to $${DAILY_USD} a day`}${CODE ? '. Access code on' : ''}`);
 });

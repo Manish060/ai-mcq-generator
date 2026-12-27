@@ -52,7 +52,7 @@
       let scan = '';
       if (s) scan = !ai?.maxImages ? `<p class="small">${m.image ? 'This picture' : many(s, 'scanned page')} cannot be read in this view. Use a file with selectable text.</p>`
         : !m.file ? '<p class="small">Some pages are scans. Add the file again to read them.</p>'
-        : `<p class="small">${m.image ? 'Claude needs to read this picture first.' : `${many(s, 'page')} ${s === 1 ? 'is a scan' : 'are scans'} with no text yet.`}</p><button type="button" data-scan="${m.id}">${m.image ? 'Read picture' : `Read ${many(s, 'scanned page')}`}</button>`;
+        : `<p class="small">${m.image ? 'The AI needs to read this picture first.' : `${many(s, 'page')} ${s === 1 ? 'is a scan' : 'are scans'} with no text yet.`}</p><button type="button" data-scan="${m.id}">${m.image ? 'Read picture' : `Read ${many(s, 'scanned page')}`}</button>`;
       return `<li><div class="line"><span class="name">${esc(m.name)}</span><span class="small">${words.toLocaleString('en-IN')} words</span><button type="button" class="text" data-del="${m.id}" aria-label="Remove ${esc(m.name)}">Remove</button></div>
         ${m.paged && m.pages.length > 1 ? `<div class="line small">Use ${m.unit}s <input type="number" id="from-${m.id}" data-from="${m.id}" aria-label="First ${m.unit}" min="1" max="${m.pages.length}" value="${m.from}"> to <input type="number" id="to-${m.id}" data-to="${m.id}" aria-label="Last ${m.unit}" min="1" max="${m.pages.length}" value="${m.to}"> of ${m.pages.length}</div>` : ''}${scan}</li>`;
     }).join('');
@@ -113,16 +113,16 @@
       not_granted: 'Claude was not allowed for this page. Reload the page and choose Allow to create questions.',
       sampling_disabled: 'Claude is not available on this account.',
       rate_limited: e?.reason === 'usage_limit' ? 'You have reached your Claude usage limit. Try again after it resets.' : 'Too many requests at once. Wait a minute and try again.',
-      day_limit: 'Today\'s limit for this site has been reached. Your saved tests still work, and you can create more tomorrow.',
+      day_limit: 'Today\'s free limit for this site has been used up. Your saved tests still work, and you can create more tomorrow.',
       visitor_limit: 'You have reached today\'s limit for creating questions. Your saved tests still work, and you can create more tomorrow.',
       bad_code: 'That access code is not right. Check it and try again.',
       not_set_up: 'Creating questions is not available right now. The site owner needs to check its set-up.',
       session_expired: 'Your Claude sign-in has ended. Sign in again and reload.',
       prompt_too_large: 'That is too much text at once. Choose fewer pages.',
-      refused: 'Claude declined to work from this material. Try a different section.',
+      refused: 'The AI declined to work from this material. Try a different section.',
       image_rejected: 'A picture could not be used. Try a JPG or PNG under 20 MB.',
       images_unavailable: 'Pictures cannot be read in this view. Use a file with selectable text.',
-    })[e?.code] || 'Claude did not finish. Check your connection and try again.';
+    })[e?.code] || 'The AI did not finish. Check your connection and try again.';
   }
 
   $('setup').onsubmit = (e) => { e.preventDefault(); create(); };
@@ -377,6 +377,7 @@
     use('downloads').then((d) => { downloads = d; if (d && !$('v-saved').hidden) drawSaved(); });
     ai = await AI.connect();
     $('offline').textContent = OFFLINE; $('offline').hidden = !!ai;
+    $('free-note').hidden = !ai?.free;
     if (ai?.needsCode) { $('code-box').hidden = false; $('code').value = ai.code.get(); }
     drawMats();
   })();

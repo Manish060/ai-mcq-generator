@@ -7,7 +7,7 @@
   },
   "scripts": {
     "start": "node --env-file-if-exists=.env server.mjs",
-    "test": "node test.mjs && node test-server.mjs"
+    "test": "node test.mjs && node test-server.mjs && node test-gemini.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.25.0"
