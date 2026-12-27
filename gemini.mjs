@@ -9,6 +9,15 @@ export const untilReset = (now = new Date()) => {
   return (24 * 60 - h * 60 - m) * 60_000;
 };
 
+// Forgive the usual copying slips: spaces, line breaks, quotes, or the name pasted in front
+export const tidyKey = (k) => String(k).replace(/^\s*GEMINI_API_KEY\s*=/, '').replace(/[\s"'`\u200b-\u200d\ufeff]/g, '');
+
+// Says what sort of value was given, for the owner's log. Shows at most the last 4 characters, as Google's own page does.
+export const describeKey = (k) => /gen-lang-client/.test(k) ? 'a project ID, not a key'
+  : /https?:|\.com\b/.test(k) ? 'a web address, not a key'
+  : k.length < 30 ? `only ${k.length} characters, too short for a key`
+  : `${k.length} characters, ending in ${k.slice(-4)}`;
+
 export function makeGemini({ key, models, base }) {
   const list = (models || MODELS).split(',').map((m) => m.trim()).filter(Boolean);
   const root = base || 'https://generativelanguage.googleapis.com';

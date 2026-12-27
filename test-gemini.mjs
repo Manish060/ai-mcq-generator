@@ -2,8 +2,11 @@
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { spawn } from 'node:child_process';
-import { untilReset } from './gemini.mjs';
+import { untilReset, tidyKey, describeKey } from './gemini.mjs';
 assert.equal(untilReset(new Date('2026-12-27T07:30:00Z')), 30 * 60_000);
+assert.equal(tidyKey(' GEMINI_API_KEY="abc\n" '), 'abc');
+assert.match(describeKey('gen-lang-client-0123456789'), /project ID/); assert.match(describeKey('aistudio.google.com/apikey'), /web address/);
+assert.equal(describeKey('x'.repeat(35) + 'wxyz'), '39 characters, ending in wxyz'); assert.doesNotMatch(describeKey('hunter2'), /hunter/);
 const calls = []; let plan = {};
 const api = http.createServer(async (q, r) => {
   let b = ''; for await (const c of q) b += c; const model = q.url.match(/models\/([^:]+):/)[1]; calls.push({ model, key: q.headers['x-goog-api-key'], body: JSON.parse(b) });

@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import Anthropic from '@anthropic-ai/sdk';
-import { makeGemini } from './gemini.mjs';
+import { makeGemini, tidyKey, describeKey } from './gemini.mjs';
 const Engine = createRequire(import.meta.url)('./engine.js');
 
 const env = process.env;
@@ -24,7 +24,7 @@ const MAX_RUNNING = 6;
 const PRICE = /haiku/.test(MODEL) ? [0.5, 2.5] : /sonnet/.test(MODEL) ? [3, 15] : /fable|mythos/.test(MODEL) ? [10, 50] : [5, 25];
 
 const client = !FREE && (env.ANTHROPIC_API_KEY || env.ANTHROPIC_AUTH_TOKEN) ? new Anthropic({ maxRetries: 2 }) : null;
-const gemini = FREE ? makeGemini({ key: env.GEMINI_API_KEY.trim(), models: env.GEMINI_MODELS, base: env.GEMINI_BASE_URL }) : null;
+const gemini = FREE ? makeGemini({ key: tidyKey(env.GEMINI_API_KEY), models: env.GEMINI_MODELS, base: env.GEMINI_BASE_URL }) : null;
 const hasKey = !!(client || gemini);
 
 // ---------- Limits. Kept in memory, so a restart clears them: also set a monthly limit in the Claude Console. ----------
@@ -157,5 +157,5 @@ http.createServer((req, res) => {
   res.end(req.method === 'HEAD' ? undefined : fs.readFileSync(new URL(f, import.meta.url)));
 }).listen(PORT, () => {
   console.log(`AI MCQ Generator is running at http://localhost:${PORT}`);
-  console.log(!hasKey ? 'No API key yet. Add GEMINI_API_KEY to the .env file and start again.' : `${gemini ? `Gemini, free models: ${gemini.models.join(', ')}` : `Claude, ${MODEL}, up to $${DAILY_USD} a day`}${CODE ? '. Access code on' : ''}`);
+  console.log(!hasKey ? 'No API key yet. Add GEMINI_API_KEY to the .env file and start again.' : `${gemini ? `Gemini, free models: ${gemini.models.join(', ')}. GEMINI_API_KEY is ${describeKey(tidyKey(env.GEMINI_API_KEY))}` : `Claude, ${MODEL}, up to $${DAILY_USD} a day`}${CODE ? '. Access code on' : ''}`);
 });
